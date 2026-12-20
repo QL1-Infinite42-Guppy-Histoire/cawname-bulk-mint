@@ -20,10 +20,21 @@ interface ICawName {
 
 /// @title CawNameBulkMinter
 /// @notice Bulk-mint CAW names on QL1 in one signature.
+///         Only the deployer (owner) can call bulkMint.
 ///         Pulls the total CAW cost from the caller, mints each name via the
 ///         official minter, forwards each NFT to the caller, skips failures
 ///         (taken / invalid names) and refunds the CAW for skipped names.
 contract CawNameBulkMinter {
+    address public immutable owner;
+
+    constructor() {
+        owner = msg.sender;
+    }
+
+    modifier onlyOwner() {
+        require(msg.sender == owner, "only owner");
+        _;
+    }
     IERC20 public constant CAW = IERC20(0xd2140E16aDf37194036865E90BbCA1139b739d0D);
     ICawNameMinter public constant MINTER = ICawNameMinter(0xFC2f8743E3b09a6c973B114c3a082433e974eD9f);
     ICawName public constant CAWNAME = ICawName(0x864f08Af11F6DC2c0De42562e4664d4f033D393f);
@@ -63,7 +74,7 @@ contract CawNameBulkMinter {
     ///         contract for at least quote(names) CAW first.
     ///         QL1 block gas limit is 10M and one mint costs ~241k gas, so
     ///         keep batches at ~20 names (max ~30) per call.
-    function bulkMint(string[] calldata names) external nonReentrant {
+    function bulkMint(string[] calldata names) external onlyOwner nonReentrant {
         require(names.length > 0, "empty");
         uint256 total = quote(names);
         require(CAW.transferFrom(msg.sender, address(this), total), "CAW pull failed");
