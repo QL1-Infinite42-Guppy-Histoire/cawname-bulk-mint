@@ -15,12 +15,14 @@ QL1でCAWnameを1回の署名で最大20個ずつまとめてミントするマ�
 
 - `CawNameBulkMinter.sol` — コントラクト（evmVersion paris、QL1はpre-ShanghaiでPUSH0不可）
 - `artifact.json` — ABI＋バイトコード（solc 0.8.26、optimizer 200）
-- `docs/index.html` — ツールサイト（デプロイ用ページ兼用、候補8667個入り）
-- `enumerate.js` / `free-candidates.json` — 空き候補の列挙（2026-12-20時点、候補8690個中8667個が空き）
+- `docs/index.html` — ツールサイト（デプロイ用ページ兼用、候補65,910個入り（数字のみ8,667＋英字含む57,243））
+- `enumerate.js` — 数字候補の列挙
+- `generate-alpha.js` / `alpha-candidates.json` — 英字含む6〜7文字候補の生成（繰り返し・回文・階段・英単語・キーボード配列・42/888/420系など57,391個）
+- `filter-taken.js` / `free-candidates.json` — 全名前列挙（totalSupply 4,088）で取得済みを除外した空き候補65,910個（2026-12-20時点、英字候補は148個が取得済み）
 - `compile.js` — コンパイル
 
 ## 検証
 
 - デプロイ `eth_estimateGas` 成功: 782,727ガス（QL1実RPC）
 - モック（MockCAW/MockMinter/MockName）でbulkMint検証: 取得済み名前のスキップ＋返金、NFT転送、残高ゼロを確認
-- 候補全8667個の合計コストは約1332.9億CAW。全部取るにはCAWが大量に必要なので、ツールはレア度・コスパ順に上位から選択する形
+- 候補全65,910個の合計コストは約1兆151.7億CAW（6文字35,607個×2000万＋7文字30,303個×1000万）。全部取るにはCAWが大量に必要なので、ツールはレア度・コスパ順に上位から選択する形
