@@ -18,31 +18,48 @@ interface ICawName {
     function transferFrom(address from, address to, uint256 tokenId) external;
 }
 
-/// @title CawNameBulkMinter
-/// @notice Bulk-mint CAW names on QL1 in one signature.
-///         Only the deployer (owner) can call bulkMint.
-///         Pulls the total CAW cost from the caller, mints each name via the
-///         official minter, forwards each NFT to the caller, skips failures
-///         (taken / invalid names) and refunds the CAW for skipped names.
+/// @title CawNameBulkMinter v2
+/// @notice Bulk-mint CAW names on QL1.
+///         Only the deployer (owner), or an operator address the owner
+///         explicitly sets (e.g. an ephemeral browser session key), can
+///         call bulkMint. CAW is always pulled from the owner and NFTs
+///         are always forwarded to the owner, so an operator can never
+///         take the names or the CAW for itself; it can only spend up to
+///         the CAW allowance the owner granted this contract.
+///
+///         Gas notes (measured 2026-12-21): QL1 block gas limit is
+///         10,000,000 and one direct minter.mint() costs 241,054 gas, so
+///         500 names in one transaction (~120M gas) is physically
+///         impossible. This version minimises per-name overhead
+///         (totalSupply read once, no per-name events) so one batch can
+///         hold ~32 names; the tool then auto-sends batches back to back
+///         via the session-key operator with no further wallet popups.
 contract CawNameBulkMinter {
     address public immutable owner;
+    address public operator;
 
-    constructor() {
+    constructor(address operator_) {
         owner = msg.sender;
+        operator = operator_;
     }
 
     modifier onlyOwner() {
         require(msg.sender == owner, "only owner");
         _;
     }
+
+    modifier onlyOwnerOrOperator() {
+        require(msg.sender == owner || msg.sender == operator, "only owner/operator");
+        _;
+    }
+
     IERC20 public constant CAW = IERC20(0xd2140E16aDf37194036865E90BbCA1139b739d0D);
     ICawNameMinter public constant MINTER = ICawNameMinter(0xFC2f8743E3b09a6c973B114c3a082433e974eD9f);
     ICawName public constant CAWNAME = ICawName(0x864f08Af11F6DC2c0De42562e4664d4f033D393f);
 
     uint256 private _locked = 1;
 
-    event Minted(address indexed to, string name, uint256 tokenId);
-    event Skipped(address indexed to, string name);
+    event OperatorSet(address indexed operator);
     event BatchDone(address indexed to, uint256 minted, uint256 skipped, uint256 refunded);
 
     modifier nonReentrant() {
@@ -52,64 +69,73 @@ contract CawNameBulkMinter {
         _locked = 1;
     }
 
+    /// @notice Set (or clear, with address(0)) the session-key operator.
+    function setOperator(address operator_) external onlyOwner {
+        operator = operator_;
+        emit OperatorSet(operator_);
+    }
+
     /// @notice CAW burn cost for a name of the given byte length (18 decimals).
     function costForLength(uint256 len) public pure returns (uint256) {
-        if (len == 1) return 1_000_000_000_000 ether;
-        if (len == 2) return 240_000_000_000 ether;
-        if (len == 3) return 60_000_000_000 ether;
-        if (len == 4) return 6_000_000_000 ether;
-        if (len == 5) return 200_000_000 ether;
-        if (len == 6) return 20_000_000 ether;
         if (len == 7) return 10_000_000 ether;
+        if (len == 6) return 20_000_000 ether;
+        if (len == 5) return 200_000_000 ether;
+        if (len == 4) return 6_000_000_000 ether;
+        if (len == 3) return 60_000_000_000 ether;
+        if (len == 2) return 240_000_000_000 ether;
+        if (len == 1) return 1_000_000_000_000 ether;
         return 1_000_000 ether; // 8+
     }
 
     function quote(string[] calldata names) public pure returns (uint256 total) {
-        for (uint256 i = 0; i < names.length; i++) {
+        for (uint256 i = 0; i < names.length; ) {
             total += costForLength(bytes(names[i]).length);
+            unchecked { ++i; }
         }
     }
 
-    /// @notice Mint many names in one transaction. Caller must approve this
-    ///         contract for at least quote(names) CAW first.
-    ///         QL1 block gas limit is 10M and one mint costs ~241k gas, so
-    ///         keep batches at ~20 names (max ~30) per call.
-    function bulkMint(string[] calldata names) external onlyOwner nonReentrant {
-        require(names.length > 0, "empty");
-        uint256 total = quote(names);
-        require(CAW.transferFrom(msg.sender, address(this), total), "CAW pull failed");
+    /// @notice Mint many names in one transaction. The owner must approve
+    ///         this contract for at least quote(names) CAW first.
+    ///         Keep batches at ~32 names (QL1 block gas limit 10M).
+    ///         Taken/invalid names are skipped and their CAW refunded.
+    function bulkMint(string[] calldata names) external onlyOwnerOrOperator nonReentrant {
+        uint256 len = names.length;
+        require(len > 0, "empty");
+
+        uint256[] memory costs = new uint256[](len);
+        uint256 total = 0;
+        for (uint256 i = 0; i < len; ) {
+            uint256 c = costForLength(bytes(names[i]).length);
+            costs[i] = c;
+            total += c;
+            unchecked { ++i; }
+        }
+
+        require(CAW.transferFrom(owner, address(this), total), "CAW pull failed");
         require(CAW.approve(address(MINTER), total), "approve failed");
 
+        // Token ids are sequential; read supply once and track locally.
+        uint256 nextId = CAWNAME.totalSupply();
         uint256 minted = 0;
-        uint256 skipped = 0;
         uint256 spent = 0;
 
-        for (uint256 i = 0; i < names.length; i++) {
-            uint256 before = CAWNAME.totalSupply();
+        for (uint256 i = 0; i < len; ) {
             try MINTER.mint(names[i]) {
-                uint256 afterSupply = CAWNAME.totalSupply();
-                if (afterSupply == before + 1) {
-                    CAWNAME.transferFrom(address(this), msg.sender, afterSupply);
-                    minted++;
-                    spent += costForLength(bytes(names[i]).length);
-                    emit Minted(msg.sender, names[i], afterSupply);
-                } else {
-                    skipped++;
-                    emit Skipped(msg.sender, names[i]);
-                }
+                unchecked { ++nextId; ++minted; }
+                spent += costs[i];
+                CAWNAME.transferFrom(address(this), owner, nextId);
             } catch {
-                skipped++;
-                emit Skipped(msg.sender, names[i]);
+                // skipped: taken or invalid name, CAW refunded below
             }
+            unchecked { ++i; }
         }
 
-        // Clear leftover allowance and refund CAW for skipped names.
-        CAW.approve(address(MINTER), 0);
         uint256 refund = total - spent;
         if (refund > 0) {
-            require(CAW.transfer(msg.sender, refund), "refund failed");
+            CAW.approve(address(MINTER), 0);
+            require(CAW.transfer(owner, refund), "refund failed");
         }
-        emit BatchDone(msg.sender, minted, skipped, refund);
+        emit BatchDone(owner, minted, len - minted, refund);
     }
 
     /// @notice Accept safe-minted NFTs from the minter.
