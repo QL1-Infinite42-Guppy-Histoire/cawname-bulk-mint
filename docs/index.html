@@ -150,7 +150,8 @@ function refresh(){
   const total=sel.reduce((a,n)=>a+costOf(n),0n);
   $("selInfo").innerHTML=`選択中 <b>${sel.length}個</b>（通常モード署名 ${Math.ceil(sel.length/BATCH)}回／自動モードは設定最大3回＋解除1回）`;
   $("selNames").innerHTML=sel.slice(0,200).map(n=>`<span>${n}</span>`).join("")+(sel.length>200?`<span>…他${sel.length-200}個</span>`:"");
-  $("costInfo").innerHTML=`合計ミント代 <b>${total.toLocaleString()} CAW</b>`;
+  const gasQom=Math.ceil(sel.length/BATCH)*162000000;
+  $("costInfo").innerHTML=`合計ミント代 <b>${total.toLocaleString()} CAW</b>＋ガス代目安 <b>約${gasQom.toLocaleString()} QOM</b>（1バッチ30個で約1.62億QOM）`;
   return sel;
 }
 ["sortMode","lenFilter","typeFilter","count","custom"].forEach(id=>$(id).addEventListener("input",refresh));
@@ -232,6 +233,26 @@ $("autoMint").onclick=async()=>{
   if(!sel.length){alert("名前が選択されていません");return;}
   const total=sel.reduce((a,n)=>a+costOf(n),0n);
   const rpcProvider=new ethers.JsonRpcProvider(RPC);
+  // 事前チェック: デプロイ・承認の前に残高不足を止める
+  const batches0=Math.ceil(sel.length/BATCH);
+  const fee0=await rpcProvider.getFeeData();
+  const gp0=fee0.gasPrice||ethers.parseEther("18");
+  const budget0=BigInt(batches0)*9000000n*gp0;
+  const qomBal=await rpcProvider.getBalance(account);
+  const cawChk=new ethers.Contract(CAW,["function balanceOf(address) view returns(uint256)"],rpcProvider);
+  const cawBal=await cawChk.balanceOf(account);
+  const fmt=v=>Number(ethers.formatEther(v)).toLocaleString(undefined,{maximumFractionDigits:0});
+  if(cawBal<ethers.parseEther(total.toString())){
+    log(`エラー: CAW残高不足です。必要 ${total.toLocaleString()} CAW / 残高 ${fmt(cawBal)} CAW。個数を減らすかCAWを用意してください。`);
+    return;
+  }
+  if(qomBal<budget0){
+    const perBatch=9000000n*gp0;
+    const afford=Number(qomBal/perBatch)*BATCH;
+    log(`エラー: ガス代QOM残高不足です。必要 約${fmt(budget0)} QOM（${batches0}バッチ分）/ 残高 ${fmt(qomBal)} QOM。`);
+    log(`今の残高で自動ミントできるのは最大 約${afford}個までです。個数を${afford}個以下に減らすか、QOMを追加してください（デプロイ・承認はまだ実行していません）。`);
+    return;
+  }
   const session=ethers.Wallet.createRandom().connect(rpcProvider);
   log("セッションキー生成: "+session.address+"（このタブを閉じないでください）");
   try{
@@ -268,7 +289,7 @@ $("autoMint").onclick=async()=>{
     const batches=Math.ceil(sel.length/BATCH);
     const fee=await rpcProvider.getFeeData();
     const gasPrice=fee.gasPrice||ethers.parseEther("18");
-    const budget=BigInt(batches)*9000000n*gasPrice*120n/100n;
+    const budget=BigInt(batches)*9000000n*gasPrice;
     log(`ガス代送金…署名してください（約${Number(ethers.formatEther(budget)).toLocaleString()} QOM、${batches}バッチ分）`);
     const fundTx=await signer.sendTransaction({to:session.address,value:budget});
     await fundTx.wait();
@@ -299,7 +320,11 @@ $("autoMint").onclick=async()=>{
     await rtx.wait();
     log("オペレーター解除完了。終了。ミント済みの名前はウォレットに入っています。");
   }catch(e){
-    log("エラーで停止: "+(e.shortMessage||e.message));
+    const msg=(e.shortMessage||e.message||"");
+    if(/insufficient funds|missing revert data/i.test(msg))
+      log("エラーで停止: 残高不足の可能性があります（ガス代QOMまたはCAW）。ウォレット残高を確認してください。詳細: "+msg);
+    else
+      log("エラーで停止: "+msg);
     log("セッションキー "+session.address+" にQOMが残っている場合は、そのアドレスから戻す必要があります（タブを閉じる前に再実行してください）。");
   }
 };
