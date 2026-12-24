@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5文字ゾロ目CAWname 一括ミント | Guppy's Guide</title>
+<style>
+:root{--bg:#0e1420;--card:#16202f;--line:#26344a;--text:#e8eef7;--muted:#93a4bb;--accent:#ffb020;--accent2:#2dd4bf;--bad:#f87171}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:16px}
+h1{font-size:22px;margin:8px 0 4px}.sub{color:var(--muted);font-size:13px;margin-bottom:16px;line-height:1.6}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.card h2{font-size:16px;margin:0 0 10px}
+button{background:var(--accent);color:#1a1200;border:0;border-radius:10px;padding:12px 16px;font-weight:700;font-size:15px;cursor:pointer;margin:4px 4px 4px 0;width:100%}
+button.secondary{background:#22314a;color:var(--text)}
+button:disabled{opacity:.45;cursor:not-allowed}
+input{background:#0b111c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:14px;width:100%}
+label{font-size:13px;color:var(--muted);display:block;margin:10px 0 4px}
+.mono{font-family:monospace;word-break:break-all;font-size:12px}
+#log{background:#0b111c;border:1px solid var(--line);border-radius:10px;padding:10px;height:200px;overflow:auto;font-family:monospace;font-size:12px;white-space:pre-wrap}
+.names{display:flex;flex-wrap:wrap;gap:6px}
+.names label{background:#22314a;border-radius:999px;padding:5px 12px;font-family:monospace;font-size:14px;color:var(--text);margin:0;cursor:pointer}
+.names input{width:auto;margin-right:5px}
+.stat{font-size:15px;margin:6px 0;line-height:1.6}.stat b{color:var(--accent2)}
+.warn{color:var(--bad);font-size:13px;line-height:1.6}
+a{color:var(--accent2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>5文字ゾロ目CAWname 一括ミント</h1>
+<div class="sub">QL1（Chain ID 766）で、空いている5文字ゾロ目21個を1回のトランザクションでまとめてミントする専用ページです。1個2億qCAW、21個で合計42億qCAWです。すでに取られていた名前は自動で飛ばされ、その分のqCAWは返ってきます。コミュニティによる開発・非公式ツールです。</div>
+
+<div class="card">
+<h2>対象の名前（21個）</h2>
+<div class="names" id="names"></div>
+<div class="stat" id="selInfo"></div>
+</div>
+
+<div class="card">
+<h2>1. ウォレット接続</h2>
+<button id="connect">ウォレット接続（QL1）</button>
+<div class="stat" id="walletInfo">未接続</div>
+</div>
+
+<div class="card">
+<h2>2. 一括ミント用コントラクト</h2>
+<div class="stat">自分のウォレットでデプロイします（ガス代のみ）。デプロイした本人のアドレスだけが使えます。一度デプロイすれば、次回からは同じアドレスを入れて再利用できます。</div>
+<button id="deploy" class="secondary">コントラクトをデプロイ</button>
+<label>コントラクトアドレス（デプロイ後に自動入力）</label>
+<input id="bulkAddr" class="mono" placeholder="0x...">
+<div class="stat" id="contractInfo"></div>
+</div>
+
+<div class="card">
+<h2>3. 承認とミント</h2>
+<div class="stat" id="costInfo"></div>
+<button id="approve">qCAWを承認（合計分）</button>
+<button id="mint">21個を一括ミント（1回の署名）</button>
+<div class="warn">ミント代のqCAWは使われて戻りません。ガス代は別にQOMが必要です。署名前に、ウォレットの表示金額と送り先を必ず確認してください。</div>
+</div>
+
+<div class="card"><h2>ログ</h2><div id="log"></div></div>
+<div class="sub">CawName: <span class="mono">0x864f08Af11F6DC2c0De42562e4664d4f033D393f</span><br>Minter: <span class="mono">0xFC2f8743E3b09a6c973B114c3a082433e974eD9f</span><br>qCAW: <span class="mono">0xd2140E16aDf37194036865E90BbCA1139b739d0D</span><br><a href="./">通常の一括ミントツールへ</a></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+<script>
+const NAMES = ["bbbbb","ddddd","eeeee","ggggg","hhhhh","iiiii","jjjjj","kkkkk","lllll","mmmmm","nnnnn","ooooo","ppppp","rrrrr","sssss","ttttt","uuuuu","vvvvv","wwwww","22222","44444"];
+const BYTECODE = "0x60a0604052348015600f57600080fd5b5033608052608051610dee6100366000396000818161010c015261018f0152610dee6000f3fe608060405234801561001057600080fd5b506004361061007d5760003560e01c80638da5cb5b1161005b5780638da5cb5b14610107578063a5e4a2731461012e578063c8056e681461014e578063fe6d81241461016957600080fd5b8063150b7a02146100825780635633e9be146100bf5780637e3cdcb2146100f2575b600080fd5b6100a1610090366004610b3c565b630a85bd0160e11b95945050505050565b6040516001600160e01b031990911681526020015b60405180910390f35b6100da73d2140e16adf37194036865e90bbca1139b739d0d81565b6040516001600160a01b0390911681526020016100b6565b610105610100366004610bdd565b610184565b005b6100da7f000000000000000000000000000000000000000000000000000000000000000081565b6101406aa56fa5b99019a5c800000081565b6040519081526020016100b6565b6100da73864f08af11f6dc2c0de42562e4664d4f033d393f81565b6100da73fc2f8743e3b09a6c973b114c3a082433e974ed9f81565b336001600160a01b037f000000000000000000000000000000000000000000000000000000000000000016146101ee5760405162461bcd60e51b815260206004820152600a60248201526937b7363c9037bbb732b960b11b60448201526064015b60405180910390fd5b80158015906101fe5750601e8111155b6102365760405162461bcd60e51b81526020600482015260096024820152681898590818dbdd5b9d60ba1b60448201526064016101e5565b600054156102725760405162461bcd60e51b81526020600482015260096024820152681c99595b9d1c985b9d60ba1b60448201526064016101e5565b6001600090815561028e826aa56fa5b99019a5c8000000610c6a565b6040516370a0823160e01b815230600482015290915060009073d2140e16adf37194036865e90bbca1139b739d0d906370a0823190602401602060405180830381865afa1580156102e3573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906103079190610c87565b6040516323b872dd60e01b81523360048201523060248201526044810184905290915073d2140e16adf37194036865e90bbca1139b739d0d906323b872dd906064016020604051808303816000875af1158015610368573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061038c9190610ca0565b6103c65760405162461bcd60e51b815260206004820152600b60248201526a1c1d5b1b0819985a5b195960aa1b60448201526064016101e5565b60405163095ea7b360e01b815273fc2f8743e3b09a6c973b114c3a082433e974ed9f60048201526024810183905273d2140e16adf37194036865e90bbca1139b739d0d9063095ea7b3906044016020604051808303816000875af1158015610432573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906104569190610ca0565b6104935760405162461bcd60e51b815260206004820152600e60248201526d185c1c1c9bdd994819985a5b195960921b60448201526064016101e5565b6000805b848110156108a5578585828181106104b1576104b1610cc9565b90506020028101906104c39190610cdf565b90506005146105025760405162461bcd60e51b815260206004820152600b60248201526a6e6f74203520636861727360a81b60448201526064016101e5565b600073864f08af11f6dc2c0de42562e4664d4f033d393f6001600160a01b03166318160ddd6040518163ffffffff1660e01b8152600401602060405180830381865afa158015610556573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061057a9190610c87565b905073fc2f8743e3b09a6c973b114c3a082433e974ed9f63d85d3d278888858181106105a8576105a8610cc9565b90506020028101906105ba9190610cdf565b6040518363ffffffff1660e01b81526004016105d7929190610d2d565b600060405180830381600087803b1580156105f157600080fd5b505af1925050508015610602575060015b1561089c57600073864f08af11f6dc2c0de42562e4664d4f033d393f6001600160a01b03166318160ddd6040518163ffffffff1660e01b8152600401602060405180830381865afa15801561065b573d6000803e3d6000fd5b505050506040513d601f19601f8201168201806040525081019061067f9190610c87565b905061068c826001610d5c565b81146106cc5760405162461bcd60e51b815260206004820152600f60248201526e0e6eae0e0d8f240dad2e6dac2e8c6d608b1b60448201526064016101e5565b600073864f08af11f6dc2c0de42562e4664d4f033d393f634f6ccce76106f3600185610d6f565b6040518263ffffffff1660e01b815260040161071191815260200190565b602060405180830381865afa15801561072e573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906107529190610c87565b6040516331a9108f60e11b815260048101829052909150309073864f08af11f6dc2c0de42562e4664d4f033d393f90636352211e90602401602060405180830381865afa1580156107a7573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906107cb9190610d82565b6001600160a01b03161461081a5760405162461bcd60e51b81526020600482015260166024820152751b9bdd081b5a5b9d1959081d1bc818dbdb9d1c9858dd60521b60448201526064016101e5565b6040516323b872dd60e01b81523060048201523360248201526044810182905273864f08af11f6dc2c0de42562e4664d4f033d393f906323b872dd90606401600060405180830381600087803b15801561087357600080fd5b505af1158015610887573d6000803e3d6000fd5b50505050848061089690610d9f565b95505050505b50600101610497565b5060405163095ea7b360e01b815273fc2f8743e3b09a6c973b114c3a082433e974ed9f60048201526000602482015273d2140e16adf37194036865e90bbca1139b739d0d9063095ea7b3906044016020604051808303816000875af1158015610912573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906109369190610ca0565b6109795760405162461bcd60e51b8152602060048201526014602482015273185c1c1c9bdd99481c995cd95d0819985a5b195960621b60448201526064016101e5565b6040516370a0823160e01b815230600482015260009073d2140e16adf37194036865e90bbca1139b739d0d906370a0823190602401602060405180830381865afa1580156109cb573d6000803e3d6000fd5b505050506040513d601f19601f820116820180604052508101906109ef9190610c87565b90506000838211610a01576000610a0b565b610a0b8483610d6f565b90508015610acb5760405163a9059cbb60e01b81523360048201526024810182905273d2140e16adf37194036865e90bbca1139b739d0d9063a9059cbb906044016020604051808303816000875af1158015610a6b573d6000803e3d6000fd5b505050506040513d601f19601f82011682018060405250810190610a8f9190610ca0565b610acb5760405162461bcd60e51b815260206004820152600d60248201526c1c99599d5b990819985a5b1959609a1b60448201526064016101e5565b60008055337f88e48e131b6046d34882c49d6a13531970f9af92063ebfb1fc5eb4f6154ec5aa84610afc818a610d6f565b604080519283526020830191909152810184905260600160405180910390a250505050505050565b6001600160a01b0381168114610b3957600080fd5b50565b600080600080600060808688031215610b5457600080fd5b8535610b5f81610b24565b94506020860135610b6f81610b24565b935060408601359250606086013567ffffffffffffffff811115610b9257600080fd5b8601601f81018813610ba357600080fd5b803567ffffffffffffffff811115610bba57600080fd5b886020828401011115610bcc57600080fd5b959894975092955050506020019190565b60008060208385031215610bf057600080fd5b823567ffffffffffffffff811115610c0757600080fd5b8301601f81018513610c1857600080fd5b803567ffffffffffffffff811115610c2f57600080fd5b8560208260051b8401011115610c4457600080fd5b6020919091019590945092505050565b634e487b7160e01b600052601160045260246000fd5b8082028115828204841417610c8157610c81610c54565b92915050565b600060208284031215610c9957600080fd5b5051919050565b600060208284031215610cb257600080fd5b81518015158114610cc257600080fd5b9392505050565b634e487b7160e01b600052603260045260246000fd5b6000808335601e19843603018112610cf657600080fd5b83018035915067ffffffffffffffff821115610d1157600080fd5b602001915036819003821315610d2657600080fd5b9250929050565b60208152816020820152818360408301376000818301604090810191909152601f909201601f19160101919050565b80820180821115610c8157610c81610c54565b81810381811115610c8157610c81610c54565b600060208284031215610d9457600080fd5b8151610cc281610b24565b600060018201610db157610db1610c54565b506001019056fea26469706673582212207e5ffc0ea7170a9f9212a79bb0954cba23184192f07bb6c6861ebc635f217ca664736f6c634300081a0033";
+const ABI = [{"inputs":[],"stateMutability":"nonpayable","type":"constructor"},{"anonymous":false,"inputs":[{"indexed":true,"internalType":"address","name":"to","type":"address"},{"indexed":false,"internalType":"uint256","name":"minted","type":"uint256"},{"indexed":false,"internalType":"uint256","name":"skipped","type":"uint256"},{"indexed":false,"internalType":"uint256","name":"refunded","type":"uint256"}],"name":"BatchDone","type":"event"},{"inputs":[],"name":"CAWNAME","outputs":[{"internalType":"contract ICawName","name":"","type":"address"}],"stateMutability":"view","type":"function"},{"inputs":[],"name":"COST_EACH","outputs":[{"internalType":"uint256","name":"","type":"uint256"}],"stateMutability":"view","type":"function"},{"inputs":[],"name":"MINTER","outputs":[{"internalType":"contract ICawNameMinter","name":"","type":"address"}],"stateMutability":"view","type":"function"},{"inputs":[],"name":"QCAW","outputs":[{"internalType":"contract IERC20","name":"","type":"address"}],"stateMutability":"view","type":"function"},{"inputs":[{"internalType":"string[]","name":"names","type":"string[]"}],"name":"bulkMint","outputs":[],"stateMutability":"nonpayable","type":"function"},{"inputs":[{"internalType":"address","name":"","type":"address"},{"internalType":"address","name":"","type":"address"},{"internalType":"uint256","name":"","type":"uint256"},{"internalType":"bytes","name":"","type":"bytes"}],"name":"onERC721Received","outputs":[{"internalType":"bytes4","name":"","type":"bytes4"}],"stateMutability":"pure","type":"function"},{"inputs":[],"name":"owner","outputs":[{"internalType":"address","name":"","type":"address"}],"stateMutability":"view","type":"function"}];
+const QCAW = "0xd2140E16aDf37194036865E90BbCA1139b739d0D";
+const COST_EACH = 200000000n * 10n ** 18n;
+const ERC20_ABI = [
+  "function balanceOf(address) view returns (uint256)",
+  "function allowance(address,address) view returns (uint256)",
+  "function approve(address,uint256) returns (bool)"
+];
+let provider, signer, account;
+
+const $ = id => document.getElementById(id);
+function log(msg) {
+  const el = $("log");
+  el.textContent += msg + "\n";
+  el.scrollTop = el.scrollHeight;
+}
+function selected() {
+  return [...document.querySelectorAll("#names input:checked")].map(i => i.value);
+}
+function refresh() {
+  const sel = selected();
+  const total = BigInt(sel.length) * 200000000n;
+  $("selInfo").innerHTML = "選択中 <b>" + sel.length + "個</b> / 合計 <b>" + total.toLocaleString() + " qCAW</b>";
+  $("costInfo").innerHTML = "必要なqCAW: <b>" + total.toLocaleString() + "</b>（1個 200,000,000 qCAW）";
+  $("mint").textContent = sel.length + "個を一括ミント（1回の署名）";
+}
+$("names").innerHTML = NAMES.map(n =>
+  '<label><input type="checkbox" value="' + n + '" checked>' + n + "</label>").join("");
+document.querySelectorAll("#names input").forEach(i => i.addEventListener("change", refresh));
+refresh();
+$("bulkAddr").value = localStorage.getItem("repdigit5BulkAddr") || "";
+
+async function connect() {
+  if (!window.ethereum) { log("ウォレットが見つかりません。MetaMaskなどのブラウザで開いてください。"); return false; }
+  provider = new ethers.BrowserProvider(window.ethereum);
+  try {
+    await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x2fe" }] });
+  } catch (e) {
+    if (e.code === 4902) {
+      await window.ethereum.request({ method: "wallet_addEthereumChain", params: [{
+        chainId: "0x2fe", chainName: "QL1",
+        nativeCurrency: { name: "QOM", symbol: "QOM", decimals: 18 },
+        rpcUrls: ["https://evm-rpc-ql1.foxxone.one"],
+        blockExplorerUrls: ["https://scan.qom.network"]
+      }]});
+    } else { throw e; }
+  }
+  await provider.send("eth_requestAccounts", []);
+  signer = await provider.getSigner();
+  account = await signer.getAddress();
+  const net = await provider.getNetwork();
+  if (net.chainId !== 766n) { log("QL1（Chain ID 766）に切り替えてください。現在: " + net.chainId); return false; }
+  const qcaw = new ethers.Contract(QCAW, ERC20_ABI, provider);
+  const bal = await qcaw.balanceOf(account);
+  $("walletInfo").innerHTML = "接続中: <span class='mono'>" + account + "</span><br>qCAW残高: <b>" +
+    Number(ethers.formatEther(bal)).toLocaleString() + "</b>";
+  log("接続しました: " + account);
+  return true;
+}
+$("connect").onclick = () => connect().catch(e => log("接続エラー: " + (e.shortMessage || e.message)));
+
+$("deploy").onclick = async () => {
+  try {
+    if (!signer && !(await connect())) return;
+    log("コントラクトをデプロイします。ウォレットで署名してください。");
+    const factory = new ethers.ContractFactory(ABI, BYTECODE, signer);
+    const contract = await factory.deploy();
+    log("デプロイ送信: " + contract.deploymentTransaction().hash);
+    await contract.waitForDeployment();
+    const addr = await contract.getAddress();
+    $("bulkAddr").value = addr;
+    localStorage.setItem("repdigit5BulkAddr", addr);
+    $("contractInfo").innerHTML = "デプロイ完了: <span class='mono'>" + addr + "</span>";
+    log("デプロイ完了: " + addr);
+  } catch (e) { log("デプロイエラー: " + (e.shortMessage || e.message)); }
+};
+
+function bulkContract() {
+  const addr = $("bulkAddr").value.trim();
+  if (!ethers.isAddress(addr)) throw new Error("コントラクトアドレスが正しくありません。先にデプロイしてください。");
+  return new ethers.Contract(addr, ABI, signer);
+}
+
+$("approve").onclick = async () => {
+  try {
+    if (!signer && !(await connect())) return;
+    const bulk = bulkContract();
+    const owner = await bulk.owner();
+    if (owner.toLowerCase() !== account.toLowerCase()) {
+      log("このコントラクトの持ち主は " + owner + " です。デプロイしたウォレットで接続するか、新しくデプロイしてください。");
+      return;
+    }
+    const sel = selected();
+    if (!sel.length) { log("名前が選ばれていません。"); return; }
+    const total = COST_EACH * BigInt(sel.length);
+    const qcaw = new ethers.Contract(QCAW, ERC20_ABI, signer);
+    const bal = await qcaw.balanceOf(account);
+    if (bal < total) {
+      log("qCAWが足りません。残高 " + Number(ethers.formatEther(bal)).toLocaleString() +
+          " / 必要 " + Number(ethers.formatEther(total)).toLocaleString());
+      return;
+    }
+    log("qCAWを承認します: " + Number(ethers.formatEther(total)).toLocaleString() + " qCAW");
+    const tx = await qcaw.approve(await bulk.getAddress(), total);
+    log("承認送信: " + tx.hash);
+    await tx.wait();
+    log("承認完了。次に一括ミントを押してください。");
+  } catch (e) { log("承認エラー: " + (e.shortMessage || e.message)); }
+};
+
+$("mint").onclick = async () => {
+  try {
+    if (!signer && !(await connect())) return;
+    const bulk = bulkContract();
+    const sel = selected();
+    if (!sel.length) { log("名前が選ばれていません。"); return; }
+    const total = COST_EACH * BigInt(sel.length);
+    const qcaw = new ethers.Contract(QCAW, ERC20_ABI, provider);
+    const allow = await qcaw.allowance(account, await bulk.getAddress());
+    if (allow < total) { log("承認が足りません。先に「qCAWを承認」を押してください。"); return; }
+    log(sel.length + "個を一括ミントします: " + sel.join(" "));
+    const tx = await bulk.bulkMint(sel);
+    log("ミント送信: " + tx.hash);
+    const receipt = await tx.wait();
+    log("完了。ガス使用量: " + receipt.gasUsed.toString());
+    for (const l of receipt.logs) {
+      try {
+        const parsed = bulk.interface.parseLog(l);
+        if (parsed && parsed.name === "BatchDone") {
+          log("ミント成功: " + parsed.args.minted + "個 / 飛ばした: " + parsed.args.skipped +
+              "個 / 返金: " + Number(ethers.formatEther(parsed.args.refunded)).toLocaleString() + " qCAW");
+        }
+      } catch {}
+    }
+    log("名前はウォレットに入っています。CAW Socialやマーケットで確認してください。");
+  } catch (e) { log("ミントエラー: " + (e.shortMessage || e.message)); }
+};
+</script>
+</body>
+</html>
